@@ -1,4 +1,4 @@
-(defconstant +precision+ 'double-float)
+  (defconstant +precision+ 'long-float)
 
 (defclass vec3 ()
   ((e
@@ -7,6 +7,13 @@
 
 (defun mk-vec3 (x y z)
   (make-instance 'vec3 :e (map 'list (lambda (v) (coerce v +precision+)) (list x y z))))
+
+(defun mk-vec3-list (l) (mk-vec3 (first l) (second l) (third l)))
+
+(defun mk-vec3-s (p) (mk-vec3 p p p))
+
+(defun mk-color (r g b)
+  (mk-vec3 (/ r 255) (/ g 255) (/ b 255)))
 
 (defconstant _1os3 (/ 1 (sqrt 3)))
 
@@ -24,15 +31,19 @@
 (defmethod vec3-y ((object vec3)) (second (vec3-e object)))
 (defmethod vec3-z ((object vec3)) (third (vec3-e object)))
 
+(defmethod vec3-map ((object vec3) fn)
+  (mk-vec3-list (map 'list fn (vec3-e object))))
+
+(defmethod vec3-abs ((object vec3))
+  (vec3-map object (lambda (v) (abs v))))
+
 (defmethod s-vec3-mul (s (o vec3))
-  (mk-vec3 (* s (vec3-x o)) (* s (vec3-y o)) (* s (vec3-z o))))
-
-(defmethod s-vec3-div (s (o vec3))
-  (s-vec3-mul (/ 1 s) o))
-
+  (vec3-map o (lambda (v) (* s v))))
 (defmethod vec3-s-mul ((o vec3) s)
   (s-vec3-mul s o))
 
+(defmethod s-vec3-div (s (o vec3))
+  (s-vec3-mul (/ 1 s) o))
 (defmethod vec3-s-div ((o vec3) s)
   (s-vec3-div s o))
 
@@ -47,18 +58,36 @@
 (defmethod vec3-length ((object vec3))
   (sqrt (vec3-sqlength object)))
 
-(defmethod vec3-unit ((object vec3))
-  (vec3-s-div object (vec3-length object)))
+(defmethod vec3-norm ((object vec3))
+  (let
+      ((l (vec3-length object)))
+    (if (= l 0.0) ZERO (vec3-s-div object (vec3-length object)))))
 
 (defmethod vec3-add ((o1 vec3) (o2 vec3))
   (mk-vec3 (+ (vec3-x o1) (vec3-x o2))
            (+ (vec3-y o1) (vec3-y o2))
            (+ (vec3-z o1) (vec3-z o2))))
 
+(defmethod vec3-s-add ((o1 vec3) s)
+  (vec3-add o1 (mk-vec3-s s)))
+
+(defmethod vec3-s-sub ((o1 vec3) s)
+  (vec3-sub o1 (mk-vec3-s s)))
+
 (defmethod vec3-dot ((o1 vec3) (o2 vec3))
   (+ (* (vec3-x o1) (vec3-x o2))
      (* (vec3-y o1) (vec3-y o2))
      (* (vec3-z o1) (vec3-z o2))))
+
+(defmethod vec3-mul ((o1 vec3) (o2 vec3))
+  (mk-vec3 (* (vec3-x o1) (vec3-x o2))
+           (* (vec3-y o1) (vec3-y o2))
+           (* (vec3-z o1) (vec3-z o2))))
+
+(defmethod vec3-div ((o1 vec3) (o2 vec3))
+  (mk-vec3 (/ (vec3-x o1) (vec3-x o2))
+           (/ (vec3-y o1) (vec3-y o2))
+           (/ (vec3-z o1) (vec3-z o2))))
 
 #|
 | | i j k |
@@ -74,7 +103,6 @@
         (d (vec3-x o2))
         (e (vec3-y o2))
         (f (vec3-z o2)))
-
     (mk-vec3
       (- (* b f) (* c e))
       (- (* c d) (* a f))
@@ -84,7 +112,7 @@
   (vec3-add o1 (vec3-neg o2)))
 
 (defmethod vec3-string ((o vec3))
-    (format nil "<~d, ~d, ~d>" (vec3-x o) (vec3-y o) (vec3-z o)))
+  (format nil "<~d, ~d, ~d>" (vec3-x o) (vec3-y o) (vec3-z o)))
 
 (defmethod vec3-equal? ((o1 vec3) (o2 vec3))
   (and
@@ -92,12 +120,12 @@
     (= (vec3-y o1) (vec3-y o2))
     (= (vec3-z o1) (vec3-z o2))))
 
-;; Color Class
-(defmethod color-write ((_o vec3))
-  (let ((o (s-vec3-mul 255 _o)))
-    (format t "~d ~d ~d~%" (floor (vec3-x o )) (floor (vec3-y o )) (floor (vec3-z o)))))
+(defmethod vec3-max ((o1 vec3) (o2 vec3))
+  (mk-vec3
+    (max (vec3-x o1) (vec3-x o2))
+    (max (vec3-y o1) (vec3-y o2))
+    (max (vec3-z o1) (vec3-z o2))))
 
-;; tools
 (defmacro dbg (expr)
   `(let ((val ,expr))
      (format t "~a = ~a~%" ',expr val)
@@ -106,6 +134,6 @@
 (defmacro time-it (&body body)
   `(let ((start (get-internal-real-time)))
      (prog1 (progn ,@body)
-       (format t "Elapsed: ~a ms~%"
+       (format t "Elapsed: ~4,f s~%"
                (/ (- (get-internal-real-time) start)
                   internal-time-units-per-second)))))

@@ -1,29 +1,50 @@
 #!/usr/bin/env -S sbcl --script
 (load "./utils.cl")
+(load "./sdfs.cl")
 
-(defvar __s 320)
-(defconstant IMAGE_WIDTH __s)
-(defconstant IMAGE_HEIGHT __s)
+(defconstant IMAGE_WIDTH 256)
+(defconstant IMAGE_HEIGHT 256)
 
-; (defconstant IMAGE_WIDTH  256)
-; (defconstant IMAGE_HEIGHT  256)
+(defconstant +camera+ (mk-vec3 0 0 -3))
+(defconstant +iterations+ 90)
+(defconstant +max-distance+ 100.0)
+(defconstant +min-distance+ 0.01)
+(defconstant +fov+ 1.0)
+(defconstant +ground-shift+ 0.9)
+(defconstant +damping+ 0.5)
+(defconstant +background+ (mk-color 135 206 235)) ;; sky-blue
 
-(defconstant IMAGE_WIDTH_2 (/ IMAGE_WIDTH 2))
-(defconstant IMAGE_HEIGHT_2 (/ IMAGE_HEIGHT 2))
-
-(defconstant CAM (mk-vec3 0 0 -3))
-
-(defun sdf-circle (i j r x y)
-  (- (sqrt (+ (expt (- i x) 2) (expt (- j y) 2))) r))
+(defun scene-map (pos)
+  (opUnion
+    (+ +ground-shift+ (vec3-y pos))
+    (opUnion
+      ; (let
+      ;     ((q (vec3-s-sub (vec3-fract pos) 0.5)))
+          ;
+      ;   (sdBox q (mk-vec3-s 0.1)))
+      (opUnion
+           (smin (sdSphere pos UP 1)(sdSphere pos RIGHT 1) .2)
+           ; (sdSphere pos DOWN 1)
+           (sdSphere pos LEFT 1)))))
 
 (defun compute-pixel (i j)
-  (let ((p
-          (mk-vec3 (/ i (- IMAGE_WIDTH 1)) (/ j (- IMAGE_HEIGHT 1)) 0)))
-       (if (> 0 (sdf-circle i j 50 IMAGE_WIDTH_2 IMAGE_HEIGHT_2))  ZERO ONE)))
+  (let* (
+         (u (/ (- (* i 2) IMAGE_WIDTH) IMAGE_HEIGHT))
+         (v (/ (- (* (- IMAGE_HEIGHT j) 2) IMAGE_HEIGHT) IMAGE_HEIGHT))
+         (raydir (vec3-norm (mk-vec3 (* +fov+ u) (* +fov+ v) 1))))
+    (labels ((march (i td)
+               (let* (
+                      (p (vec3-add +camera+ (vec3-s-mul raydir td)))
+                      (d (scene-map p)))
+                 (if (or (= i 0)
+                         (< d +min-distance+))
+                     (mk-vec3-s (* +damping+ td))
+                     (if (> td +max-distance+) +background+ (march (- i 1) (+ td d)))))))
+      (march +iterations+ 0))))
 
-(defun render ()
+(defun render (stream)
   (progn
-    (format t "P3~%~d ~d~%255~%" IMAGE_WIDTH IMAGE_HEIGHT)
+    (format stream "P3~%~d ~d~%255~%" IMAGE_WIDTH IMAGE_HEIGHT)
     (labels
         ((render-pixel (j i)
            (progn
@@ -31,10 +52,15 @@
              (when (< j IMAGE_HEIGHT)
                (if (< i IMAGE_WIDTH)
                    (progn
-                     (color-write (compute-pixel i j))
+                     (let ((o (s-vec3-mul 255 (compute-pixel i j))))
+                       (format stream "~d ~d ~d~%" (floor (vec3-x o)) (floor (vec3-y o)) (floor (vec3-z o))))
                      (render-pixel j (+ i 1)))
                    (render-pixel (+ j 1) 0))))))
       (render-pixel 0 0))
     (format *error-output* "~CDone         ~%" #\Return)))
 
-(render)
+(with-open-file (str "./main.ppm"
+                     :direction :output
+                     :if-exists :supersede
+                     :if-does-not-exist :create)
+  (time-it (render str)))
